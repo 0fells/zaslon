@@ -99,7 +99,7 @@ sudo bash zaslon-dc.sh --dry-run update
 
 Только в `zaslon-dc`: `trapped` (кто сейчас забанен ловушкой), `groups` (группы дата-центров и их ASN). `unban` в `zaslon-dc` также снимает бан ловушки.
 
-Общие ключи: `--lang ru|en`, `--dry-run`.
+Ключ `--lang ru|en` выбирает язык интерфейса. Для просмотра правил используйте `--dry-run update` со скачиванием списков или `--dry-run apply` для работы из кэша без сети. Обе команды работают с временной копией данных. Установка, удаление, остановка и ручная правка списков с ключом `--dry-run` завершаются с ошибкой до выполнения команды.
 
 ```sh
 sudo zaslon-rkn status
@@ -251,7 +251,7 @@ The same for both scripts (`zaslon-rkn` or `zaslon-dc`):
 
 `zaslon-dc` only: `trapped` (who is banned by the traps now), `groups` (data center groups and their ASNs). In `zaslon-dc`, `unban` also lifts a trap ban.
 
-Common flags: `--lang ru|en`, `--dry-run`.
+Use `--lang ru|en` to select the interface language. To preview rules, use `--dry-run update` to fetch lists or `--dry-run apply` to use the cache offline. Both commands work on a temporary copy of the data. Installation, removal, stopping the firewall and manual list edits return an error before execution when invoked with `--dry-run`.
 
 ```sh
 sudo zaslon-rkn status

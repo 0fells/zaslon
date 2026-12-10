@@ -15,7 +15,7 @@ readonly ZS_CHAIN="ZASLON_RKN"
 readonly ZS_SET="zrkn"
 readonly ZS_BIN="/usr/local/sbin/${ZS_NAME}"
 readonly ZS_CONF="${ZASLON_CONF:-/etc/zaslon/rkn.conf}"
-readonly ZS_STATE="${ZASLON_STATE:-/var/lib/zaslon/rkn}"
+ZS_STATE="${ZASLON_STATE:-/var/lib/zaslon/rkn}"
 readonly ZS_LOCK="/run/${ZS_NAME}.lock"
 readonly ZS_UNIT_DIR="/etc/systemd/system"
 readonly ZS_CRON="/etc/cron.d/${ZS_NAME}"
@@ -99,6 +99,9 @@ m uninstalled    "Удалено. Конфиг и кэш: %s" \
                  "Uninstalled. Config and cache: %s"
 m purged         "Удалено вместе с конфигом и кэшем." \
                  "Uninstalled together with config and cache."
+m lang_required  "Укажите ru или en после --lang." "Specify ru or en after --lang."
+m dry_run_unsupported "Команда %s не поддерживает --dry-run. Для просмотра правил используйте update или apply." \
+                      "Command %s does not support --dry-run. Use update or apply to preview rules."
 m dry_run        "Пробный запуск: правила ниже НЕ применены." \
                  "Dry run: the rules below were NOT applied."
 m st_title       "%s %s" \
@@ -230,6 +233,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 need_root() { [[ $EUID -eq 0 ]] || (( DRY_RUN )) || die need_root; }
 
 load_config() {
+  local -r ZS_STATE="$ZS_STATE"
   if [[ -r $ZS_CONF ]]; then
     . "$ZS_CONF"
   fi
@@ -454,7 +458,6 @@ pull_asn() {
 }
 
 build_lists() {
-  WORK=$(mktemp -d)
   mkdir -p "$ZS_STATE/cache"
   : >"$WORK/tokens"
   (( CACHED_ONLY )) || say fetching
@@ -583,8 +586,11 @@ nft_apply() {
     return 0
   fi
   if ! nft -f "$f"; then
-    nft delete table inet "$ZS_TABLE" 2>/dev/null || true
-    nft -f "$f"
+    {
+      printf "add table inet %s\ndelete table inet %s\n" "$ZS_TABLE" "$ZS_TABLE"
+      cat "$f"
+    } >"$WORK/rebuild.nft"
+    nft -f "$WORK/rebuild.nft"
   fi
 }
 
@@ -744,6 +750,22 @@ apply_rules() {
 
 do_update() {
   take_lock
+  WORK=$(mktemp -d)
+  if (( DRY_RUN )); then
+    local file cache_files=()
+    mkdir -p "$WORK/state/cache"
+    for file in "$ZS_STATE/cache/"*.lst "$ZS_STATE/cache/asndrop.asns"; do
+      [[ -f $file ]] && cache_files+=("$file")
+    done
+    if (( ${#cache_files[@]} )); then
+      cp -L --preserve=timestamps -- "${cache_files[@]}" "$WORK/state/cache/"
+    fi
+    for file in allow ban block4 block6; do
+      [[ -f $ZS_STATE/$file.lst ]] && cp -L -- "$ZS_STATE/$file.lst" "$WORK/state/"
+    done
+    chmod -R u+rwX "$WORK/state"
+    local ZS_STATE="$WORK/state"
+  fi
   build_lists || true
   apply_rules
 }
@@ -1111,7 +1133,10 @@ main() {
   while (( $# )); do
     a=$1
     case "$a" in
-      --lang) ZASLON_LANG=${2:-}; shift ;;
+      --lang)
+        if [[ -z ${2:-} || $2 == -* ]]; then detect_lang; die lang_required; fi
+        ZASLON_LANG=$2; shift ;;
+      --lang=) detect_lang; die lang_required ;;
       --lang=*) ZASLON_LANG=${a#*=} ;;
       --dry-run) DRY_RUN=1 ;;
       --cached) CACHED_ONLY=1 ;;
@@ -1123,11 +1148,18 @@ main() {
   done
   set -- "${args[@]+"${args[@]}"}"
 
+  local requested_dry_run=$DRY_RUN
   load_config
+  (( requested_dry_run )) && DRY_RUN=1
   detect_lang
 
   local cmd=${1:-help}
   (( $# )) && shift
+  if (( DRY_RUN )); then
+    case "$cmd" in
+      install|uninstall|stop|ban|unban|allow|disallow) die dry_run_unsupported "$cmd" ;;
+    esac
+  fi
   case "$cmd" in
     install) cmd_install ;;
     update) cmd_update ;;
